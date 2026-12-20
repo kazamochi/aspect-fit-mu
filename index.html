@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>aspect-fit-mu — 画像・動画を枠に収める寸法計算</title>
+<meta name="description" content="画像や動画を決まった枠に配置するとき、contain（全体表示）と cover（枠いっぱい）で表示サイズ・余白・切り取られる割合を計算します。">
+<style>
+  :root { --ink:#22201c; --muted:#6b665c; --line:#ddd6c9; --paper:#faf7f0; --card:#fff; --accent:#0f766e; --warn:#b45309; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:var(--paper); color:var(--ink); line-height:1.6; }
+  main { max-width:880px; margin:0 auto; padding:28px 18px 48px; }
+  h1 { font-size:1.5rem; margin:0 0 4px; }
+  h1 small { font-size:.85rem; color:var(--muted); font-weight:normal; }
+  .lead { color:var(--muted); margin:0 0 22px; font-size:.95rem; }
+  .inputs { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:640px){ .inputs{grid-template-columns:1fr;} .cards{grid-template-columns:1fr !important;} }
+  fieldset { border:1px solid var(--line); border-radius:10px; background:var(--card); padding:14px 16px; margin:0; }
+  legend { font-weight:bold; padding:0 6px; }
+  .row { display:flex; align-items:center; gap:8px; margin:6px 0; }
+  .row label { width:3.2em; color:var(--muted); font-size:.9rem; }
+  input[type=number] { width:7em; padding:7px 9px; border:1px solid var(--line); border-radius:6px; font-size:1rem; }
+  .ratio { color:var(--muted); font-size:.9rem; margin-top:6px; min-height:1.4em; }
+  .presets { margin-top:10px; display:flex; flex-wrap:wrap; gap:6px; }
+  button { border:1px solid var(--line); background:#fff; border-radius:999px; padding:4px 12px; cursor:pointer; font-size:.85rem; }
+  button:hover { border-color:var(--accent); color:var(--accent); }
+  .cards { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:16px; }
+  .card { border:1px solid var(--line); border-radius:10px; background:var(--card); padding:16px; }
+  .card h2 { font-size:1.05rem; margin:0 0 2px; }
+  .card h2 code { color:var(--accent); }
+  .card .sub { color:var(--muted); font-size:.85rem; margin:0 0 12px; }
+  .stage { height:230px; display:flex; align-items:center; justify-content:center;
+           background:repeating-conic-gradient(#f0eadd 0% 25%, #f7f2e7 0% 50%) 0 0/20px 20px; border-radius:6px; }
+  .frame { position:relative; overflow:hidden; outline:2px solid var(--ink); outline-offset:-2px; background:#e8e2d4; }
+  .inner { position:absolute; background:var(--accent); opacity:.85;
+           display:flex; align-items:center; justify-content:center; color:#fff; font-size:.8rem; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:2px 14px; margin:14px 0 0; font-size:.92rem; }
+  dt { color:var(--muted); } dd { margin:0; font-variant-numeric:tabular-nums; }
+  .big { font-size:1.15rem; font-weight:bold; }
+  .warn { color:var(--warn); font-weight:bold; }
+  .cssbox { margin-top:16px; border:1px solid var(--line); border-radius:10px; background:var(--card); padding:14px 16px; }
+  .cssbox h2 { font-size:1rem; margin:0 0 8px; }
+  pre { background:#26231e; color:#f3efe4; border-radius:6px; padding:12px 14px; overflow-x:auto; font-size:.88rem; margin:0 0 10px; }
+  .err { color:#b91c1c; font-weight:bold; min-height:1.5em; margin-top:12px; }
+  footer { color:var(--muted); font-size:.85rem; margin-top:28px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>aspect-fit-mu <small>画像・動画を枠に収める寸法計算</small></h1>
+  <p class="lead">Webページやサムネイルに画像・動画を配置する人が、歪ませずに枠へ収めたときの表示サイズ、余白、切り取られる割合を事前に数値で確認するためのツールです。計算はブラウザ内だけで行われ、入力は送信されません。</p>
+
+  <div class="inputs">
+    <fieldset>
+      <legend>素材（画像・動画）</legend>
+      <div class="row"><label for="srcW">幅</label><input type="number" id="srcW" value="1920" min="1"> px</div>
+      <div class="row"><label for="srcH">高さ</label><input type="number" id="srcH" value="1080" min="1"> px</div>
+      <div class="ratio" id="srcRatio"></div>
+      <div class="presets" id="srcPresets"></div>
+    </fieldset>
+    <fieldset>
+      <legend>枠（表示先）</legend>
+      <div class="row"><label for="frameW">幅</label><input type="number" id="frameW" value="1200" min="1"> px</div>
+      <div class="row"><label for="frameH">高さ</label><input type="number" id="frameH" value="630" min="1"> px</div>
+      <div class="ratio" id="frameRatio"></div>
+      <div class="presets" id="framePresets"></div>
+    </fieldset>
+  </div>
+
+  <p class="err" id="err"></p>
+
+  <div class="cards">
+    <section class="card" id="card-contain">
+      <h2><code>contain</code> 全体を見せる</h2>
+      <p class="sub">素材全体が入るよう縮小（拡大）します。枠に余白が出ます。</p>
+      <div class="stage"><div class="frame"><div class="inner">素材</div></div></div>
+      <dl></dl>
+    </section>
+    <section class="card" id="card-cover">
+      <h2><code>cover</code> 枠を埋める</h2>
+      <p class="sub">枠いっぱいに広げます。はみ出した部分は切り取られます。</p>
+      <div class="stage"><div class="frame"><div class="inner">素材</div></div></div>
+      <dl></dl>
+    </section>
+  </div>
+
+  <section class="cssbox">
+    <h2>CSS（そのまま使える形）</h2>
+    <pre id="cssOut"></pre>
+    <button id="copyBtn" type="button">CSSをコピー</button>
+    <span id="copyMsg" aria-live="polite"></span>
+  </section>
+
+  <footer>
+    <p>できないこと：素材の中心以外を基準にした切り取り（object-position の細かい指定）や、実際の画像ファイルの読み込み・加工はしません。寸法の計算だけです。表示サイズは小数で出すので、整数が必要な場面では四捨五入してください（その場合1px前後ずれることがあります）。</p>
+    <p>Muse で作りました（毎日1つ作る取り組みの1日分）。</p>
+  </footer>
+</main>
+<script src="aspect-fit-mu.js"></script>
+<script>
+(function () {
+  "use strict";
+  var A = window.AspectFitMu;
+  var ids = ["srcW", "srcH", "frameW", "frameH"];
+  var el = {};
+  ids.forEach(function (id) { el[id] = document.getElementById(id); });
+  var err = document.getElementById("err");
+
+  var presets = [
+    ["1920×1080", 1920, 1080], ["1280×720", 1280, 720], ["1200×630 (OGP)", 1200, 630],
+    ["1080×1080", 1080, 1080], ["1080×1920", 1080, 1920], ["800×600", 800, 600]
+  ];
+  function addPresets(boxId, wId, hId) {
+    var box = document.getElementById(boxId);
+    presets.forEach(function (p) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = p[0];
+      b.addEventListener("click", function () {
+        el[wId].value = p[1]; el[hId].value = p[2]; update();
+      });
+      box.appendChild(b);
+    });
+  }
+  addPresets("srcPresets", "srcW", "srcH");
+  addPresets("framePresets", "frameW", "frameH");
+
+  function ratioText(w, h) {
+    if (!(w > 0 && h > 0)) return "";
+    var r = A.reducedRatio(w, h);
+    return "縦横比 " + (r ? r + "（" : "") + (w / h).toFixed(3) + (r ? "）" : "");
+  }
+
+  function renderCard(mode, srcW, srcH, frameW, frameH) {
+    var card = document.getElementById("card-" + mode);
+    var res = A.fit(srcW, srcH, frameW, frameH, mode);
+    var frame = card.querySelector(".frame");
+    var inner = card.querySelector(".inner");
+    var dl = card.querySelector("dl");
+    if (!res) { dl.innerHTML = ""; return null; }
+    // プレビュー: 枠を最大 320×210 に縮めて描く
+    var k = Math.min(320 / frameW, 210 / frameH);
+    frame.style.width = (frameW * k) + "px";
+    frame.style.height = (frameH * k) + "px";
+    inner.style.width = (res.width * k) + "px";
+    inner.style.height = (res.height * k) + "px";
+    inner.style.left = (res.offsetX * k) + "px";
+    inner.style.top = (res.offsetY * k) + "px";
+    var rows = [
+      ["表示サイズ", '<span class="big">' + A.fmt(res.width) + " × " + A.fmt(res.height) + " px</span>"],
+      ["拡大率", (res.scale * 100).toFixed(1) + "%"],
+      ["左上の位置", "x " + A.fmt(res.offsetX) + " / y " + A.fmt(res.offsetY) + " px"]
+    ];
+    if (mode === "contain") {
+      rows.push(["余白", res.emptyRatio > 0.0005
+        ? '<span class="warn">枠の ' + (res.emptyRatio * 100).toFixed(1) + "%</span>"
+        : "なし（ぴったり）"]);
+    } else {
+      rows.push(["切り取られる部分", res.croppedRatio > 0.0005
+        ? '<span class="warn">素材の ' + (res.croppedRatio * 100).toFixed(1) + "%</span>"
+        : "なし（ぴったり）"]);
+    }
+    dl.innerHTML = rows.map(function (r) {
+      return "<dt>" + r[0] + "</dt><dd>" + r[1] + "</dd>";
+    }).join("");
+    return res;
+  }
+
+  function update() {
+    var v = {};
+    ids.forEach(function (id) { v[id] = parseFloat(el[id].value); });
+    document.getElementById("srcRatio").textContent = ratioText(v.srcW, v.srcH);
+    document.getElementById("frameRatio").textContent = ratioText(v.frameW, v.frameH);
+    var ok = ids.every(function (id) { return isFinite(v[id]) && v[id] > 0; });
+    err.textContent = ok ? "" : "幅と高さには 0 より大きい数値を入れてください。";
+    if (!ok) {
+      document.getElementById("cssOut").textContent = "";
+      return;
+    }
+    renderCard("contain", v.srcW, v.srcH, v.frameW, v.frameH);
+    renderCard("cover", v.srcW, v.srcH, v.frameW, v.frameH);
+    document.getElementById("cssOut").textContent =
+      ".frame {\n" +
+      "  width: " + A.fmt(v.frameW) + "px;\n" +
+      "  aspect-ratio: " + A.fmt(v.frameW) + " / " + A.fmt(v.frameH) + ";\n" +
+      "  overflow: hidden;\n" +
+      "}\n" +
+      ".frame > img, .frame > video {\n" +
+      "  width: 100%;\n  height: 100%;\n" +
+      "  object-fit: contain; /* 全体を見せる。枠を埋めるなら cover */\n" +
+      "}";
+  }
+
+  ids.forEach(function (id) { el[id].addEventListener("input", update); });
+  document.getElementById("copyBtn").addEventListener("click", function () {
+    var text = document.getElementById("cssOut").textContent;
+    var msg = document.getElementById("copyMsg");
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        function () { msg.textContent = "コピーしました"; },
+        function () { msg.textContent = "コピーできませんでした。手で選択してください"; });
+    } else {
+      msg.textContent = "この環境では自動コピーできません。手で選択してください";
+    }
+  });
+  update();
+})();
+</script>
+</body>
+</html>
